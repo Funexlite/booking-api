@@ -2,6 +2,7 @@ import express from "express";
 import { config } from "./config.js";
 import * as clock from './clock.js';
 import authRouter from "./routes/auth.js";
+import publicRouter from "./routes/public.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
 
 const app = express();
@@ -19,6 +20,7 @@ if (!config.isTest) {
 app.get("/api/health", (req, res) => res.json({ status: "ok", time: clock.now() }));
 
 app.use("/api/auth", authRouter);
+app.use("/api/public", publicRouter);
 
 app.use(notFound);
 app.use(errorHandler);

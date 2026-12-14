@@ -116,3 +116,12 @@ export const staffPatchSchema = z
     .object({ name: text(120, "Name"), active: z.boolean() })
     .partial()
     .refine(atLeastI, atLeastIMsg);
+
+    
+
+export const availabilityQuerySchema = z.object({
+    serviceId: z.coerce.number().int().positive(),
+    staffId: z.coerce.number().int().positive().optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD."),
+    days: z.coerce.number().int().min(1).max(14).default(1),
+});

@@ -1,5 +1,5 @@
 import { DateTime } from "luxon";
-import { wT } from "./time";
+import { wT } from "./time.js";
 
 // A booking that ends at 10:00 and one that starts at 10:00 do NOT overlap.
 
