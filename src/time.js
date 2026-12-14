@@ -28,3 +28,25 @@ export function wT(d, m) {
         millisecond: 0
     });
 }
+
+export const toLI = (date, zone) =>
+    DateTime.fromJSDate(date,
+        { zone }).toISO({ suppressMilliseconds: true });
+
+// "Sun 14 Mar 2027, 09:00 EDT"
+export const fmL = (date, zone) =>
+    DateTime.fromJSDate(date,
+        { zone }).setLocale("en").toFormat("ccc d LLL yyyy, HH:mm ZZZZ");
+
+
+export function pCl(v) {
+    if (v === "24:00") return 1440;
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(v ?? "");
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+export function rPCl(minutes) {
+    const h = String(Math.floor(minutes / 60)).padStart(2, "0");
+    const m = String(minutes % 60).padStart(2, "0");
+    return `${h}:${m}`;
+}
