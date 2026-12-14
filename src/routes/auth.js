@@ -7,6 +7,7 @@ import { rA } from "../middleware/requireAuth.js";
 import { toUserApi } from "../serializers.js";
 import { sT } from "../tokens.js";
 import { loginSchema, p, profilePatchSchema, regSchema } from "../validation.js";
+import { buildUpdate } from "../services/access.js";
 
 const authRouter = Router();
 
