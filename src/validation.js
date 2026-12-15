@@ -117,13 +117,63 @@ export const staffPatchSchema = z
     .partial()
     .refine(atLeastI, atLeastIMsg);
 
+// availability rules
+const clockString = (what) =>
+    z.string().refine((v) => parseClock(v) !== null, `${what} must look like 09:00 (24-hour time).`);
+
+export const workingHoursSchema = z
+    .object({
+        hours: z
+            .array(
+                z.object({
+                    weekday: z.number().int().min(1, "Weekday is 1 (Monday) to 7 (Sunday).").max(7, "Weekday is 1 (Monday) to 7 (Sunday)."),
+                    start: clockString("Start"),
+                    end: clockString("End"),
+                }),
+            )
+            .max(50),
+    })
+    .superRefine((value, ctx) => {
+        const rows = value.hours.map((row, index) => ({ index, weekday: row.weekday, s: parseClock(row.start), e: parseClock(row.end) }));
+
+        for (const row of rows) {
+            if (row.s === null || row.e === null) continue;
+            if (row.s >= 1440) ctx.addIssue({ code: "custom", path: ["hours", row.index, "start"], message: "Start must be before 24:00." });
+            else if (row.e <= row.s) ctx.addIssue({ code: "custom", path: ["hours", row.index, "end"], message: "End must be after start." });
+        }
+
+        // two intervals on one day must not overlap
+        for (let day = 1; day <= 7; day++) {
+            const sorted = rows.filter((r) => r.weekday === day && r.s !== null && r.e !== null && r.e > r.s).sort((a, b) => a.s - b.s);
+            for (let i = 1; i < sorted.length; i++) {
+                if (sorted[i].s < sorted[i - 1].e) {
+                    ctx.addIssue({ code: "custom", path: ["hours", sorted[i].index], message: "Overlaps another interval on the same day." });
+                }
+            }
+        }
+    });
+
+
+export const toMinuteRows = (hours) =>
+    hours.map((h) => ({
+        weekday: h.weekday,
+        startMinute: parseClock(h.start),
+        endMinute: parseClock(h.end)
+    }));
+
+export const staffServicesSchema = z.object({ serviceIds: z.array(id).max(100) });
+
+export const timeOffSchema = z
+    .object({ startsAt: instant, endsAt: instant, reason: z.string().trim().max(200).optional() })
+    .refine((v) => v.endsAt > v.startsAt, { message: "End must be after start.", path: ["endsAt"] });
+
 
 // bookings 
 export const bookingCreateSchema = z.object({
-  serviceId: id,
-  staffId: id.optional(), // leave out to be given any free staff member
-  startsAt: instant,
-  note: z.string().trim().max(500).optional(),
+    serviceId: id,
+    staffId: id.optional(), // leave out to be given any free staff member
+    startsAt: instant,
+    note: z.string().trim().max(500).optional(),
 });
 
 export const rescheduleSchema = z.object({ startsAt: instant });
