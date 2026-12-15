@@ -126,3 +126,32 @@ staffRouter.get("/:staffId/time-off", async (req, res) => {
     const { rows } = await query("SELECT * FROM time_off WHERE staff_id = $1 AND ends_at > $2 ORDER BY starts_at", [staff.id, clock.now()]);
     res.json(rows.map(toTimeOffApi));
 });
+
+
+// /api/services
+export const servicesRouter = Router();
+
+servicesRouter.patch("/:serviceId", async (req, res) => {
+    const service = await ownedService(parseId(req.params.serviceId, "Service id"), req.user.id);
+    const changes = p(servicePatchSchema, req.body);
+    const { sets, values } = buildUpdate(changes, {
+        name: "name", durationMinutes: "duration_minutes", bufferMinutes: "buffer_minutes", priceCents: "price_cents", active: "active",
+    });
+    const { rows } = await query(`UPDATE services SET ${sets.join(", ")} WHERE id = $${values.length + 1} RETURNING *`, [...values, service.id]);
+    res.json(toServiceApi(rows[0]));
+});
+
+// /api/time-off
+
+export const timeOffRouter = Router();
+
+timeOffRouter.delete("/:timeOffId", async (req, res) => {
+    const id = parseId(req.params.timeOffId, "Time off id");
+    const { rowCount } = await query(
+        `DELETE FROM time_off t USING staff st, businesses bu
+     WHERE t.id = $1 AND st.id = t.staff_id AND bu.id = st.business_id AND bu.owner_id = $2`,
+        [id, req.user.id],
+    );
+    if (rowCount === 0) throw new HttpError(404, "Time off not found.", { code: "not_found" });
+    res.status(204).end();
+});
