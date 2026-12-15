@@ -6,6 +6,7 @@ import publicRouter from "./routes/public.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
 import { rA } from "./middleware/requireAuth.js";
 import businessRouter from "./routes/businesses.js";
+import bookingRouter from "./routes/bookings.js";
 import msgRouter from "./routes/notifications.js";
 
 const app = express();
@@ -27,6 +28,7 @@ app.use("/api/public", publicRouter);
 
 // Everything below needs a logged-in user
 app.use("/api/businesses", rA, businessRouter);
+app.use("/api/bookings", rA, bookingRouter);
 app.use("/api/notifications", rA, msgRouter);
 
 app.use(notFound);
