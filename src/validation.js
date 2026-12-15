@@ -117,6 +117,20 @@ export const staffPatchSchema = z
     .partial()
     .refine(atLeastI, atLeastIMsg);
 
+
+// bookings 
+export const bookingCreateSchema = z.object({
+  serviceId: id,
+  staffId: id.optional(), // leave out to be given any free staff member
+  startsAt: instant,
+  note: z.string().trim().max(500).optional(),
+});
+
+export const rescheduleSchema = z.object({ startsAt: instant });
+export const actionBodySchema = z.object(
+    { reason: z.string().trim().max(300).optional() }
+);
+
 const statusList = z.string().optional().transform((value, ctx) => {
     if (!value) return [];
     const list = value.split(",").map((s) => s.trim()).filter(Boolean);
@@ -144,3 +158,5 @@ export const availabilityQuerySchema = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD."),
     days: z.coerce.number().int().min(1).max(14).default(1),
 });
+
+export const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,128}$/;
