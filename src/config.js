@@ -15,4 +15,7 @@ export const config = {
 
     reminderOffsetsMins: [1440, 120],
     reminderMaxAtts: 5,
+
+    schedulerEnabled: !isTest && process.env.SCHEDULER_ENABLED !== "false",
+    schedulerIntervalSeconds: Number(process.env.SCHEDULER_INTERVAL_SECONDS) || 30,
 }
