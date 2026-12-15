@@ -118,6 +118,15 @@ export const staffPatchSchema = z
     .refine(atLeastI, atLeastIMsg);
 
     
+export const listBookingsQuerySchema = z.object({
+    status: statusList,
+    from: instant.optional(),
+    to: instant.optional(),
+    staffId: z.coerce.number().int().positive().optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    order: z.enum(["asc", "desc"]).default("asc"),
+});
 
 export const availabilityQuerySchema = z.object({
     serviceId: z.coerce.number().int().positive(),
