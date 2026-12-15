@@ -117,7 +117,17 @@ export const staffPatchSchema = z
     .partial()
     .refine(atLeastI, atLeastIMsg);
 
-    
+const statusList = z.string().optional().transform((value, ctx) => {
+    if (!value) return [];
+    const list = value.split(",").map((s) => s.trim()).filter(Boolean);
+    const unknown = list.filter((s) => !BOOKING_STATUSES.includes(s));
+    if (unknown.length > 0) {
+        ctx.addIssue({ code: "custom", message: `Unknown status: ${unknown.join(", ")}. Allowed: ${BOOKING_STATUSES.join(", ")}.` });
+        return z.NEVER;
+    }
+    return list;
+});
+
 export const listBookingsQuerySchema = z.object({
     status: statusList,
     from: instant.optional(),

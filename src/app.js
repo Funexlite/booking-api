@@ -4,6 +4,8 @@ import * as clock from './clock.js';
 import authRouter from "./routes/auth.js";
 import publicRouter from "./routes/public.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
+import { rA } from "./middleware/requireAuth.js";
+import businessRouter from "./routes/businesses.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -21,6 +23,9 @@ app.get("/api/health", (req, res) => res.json({ status: "ok", time: clock.now() 
 
 app.use("/api/auth", authRouter);
 app.use("/api/public", publicRouter);
+
+// Everything below needs a logged-in user
+app.use("/api/businesses", rA, businessRouter);
 
 app.use(notFound);
 app.use(errorHandler);
