@@ -1,0 +1,771 @@
+openapi: 3.0.3
+info:
+  title: Booking API
+  version: 1.0.0
+  description: |
+    Appointment booking for small businesses such as salons, clinics and repair shops.
+
+    **Times.** Every moment is an ISO 8601 instant. Requests must include an offset (`2027-03-14T09:00:00-04:00` or
+    `...Z`); a time with no offset is refused. Responses give UTC instants, plus local time in the business's zone
+    where it helps. Working hours are wall-clock times in the business's own time zone.
+
+    **Double booking is impossible.** Writes for a staff member are serialised with a row lock, and PostgreSQL also
+    enforces it with an exclusion constraint.
+
+    **Auth.** Register or log in, then click **Authorize** and paste the token. The `/api/public` routes need no token.
+servers:
+  - url: http://localhost:3000
+tags:
+  - { name: Auth }
+  - { name: Public, description: What a booking page calls. No login needed. }
+  - { name: Business setup, description: For business owners. }
+  - { name: Bookings }
+  - { name: Notifications }
+
+paths:
+  /api/health:
+    get:
+      summary: Is the server up?
+      responses:
+        "200":
+          description: Up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  time: { type: string, format: date-time }
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterInput" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AuthResponse" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: "Email already registered (code: email_taken)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { description: Logged in, content: { application/json: { schema: { $ref: "#/components/schemas/AuthResponse" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: The logged-in user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: The user, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [Auth]
+      summary: Change your name or time zone
+      description: The time zone decides how reminders are worded for you.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string }
+                timezone: { type: string, example: Africa/Lagos }
+      responses:
+        "200": { description: The updated user, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/public/businesses/{slug}:
+    get:
+      tags: [Public]
+      summary: A business's public page data
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string }, example: glow-studio }
+      responses:
+        "200": { description: Business, active services and staff, content: { application/json: { schema: { $ref: "#/components/schemas/PublicBusiness" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/public/businesses/{slug}/availability:
+    get:
+      tags: [Public]
+      summary: Free slots
+      description: |
+        `date` is a calendar date in the **business's** time zone. If `staffId` is left out, slots from all staff are
+        merged and each slot lists who is free.
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+        - { name: serviceId, in: query, required: true, schema: { type: integer } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date }, example: "2027-03-14" }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 14, default: 1 } }
+        - { name: staffId, in: query, schema: { type: integer } }
+      responses:
+        "200": { description: Slots by day, content: { application/json: { schema: { $ref: "#/components/schemas/Availability" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/businesses:
+    get:
+      tags: [Business setup]
+      summary: My businesses
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Businesses, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Business" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Business setup]
+      summary: Create a business
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BusinessInput" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Business" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { description: "Slug taken (code: slug_taken)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/businesses/{businessId}:
+    parameters:
+      - { name: businessId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Business setup]
+      summary: One of my businesses
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Business, content: { application/json: { schema: { $ref: "#/components/schemas/Business" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Business setup]
+      summary: Change settings
+      description: Changing the time zone moves working hours, which are wall-clock times. Existing bookings are fixed instants and don't move.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BusinessPatch" }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Business" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/businesses/{businessId}/services:
+    parameters:
+      - { name: businessId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Business setup]
+      summary: List services
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Services, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Service" } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Business setup]
+      summary: Add a service
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceInput" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Service" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/businesses/{businessId}/staff:
+    parameters:
+      - { name: businessId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Business setup]
+      summary: List staff
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Staff, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Staff" } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Business setup]
+      summary: Add a staff member
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Staff" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/businesses/{businessId}/bookings:
+    parameters:
+      - { name: businessId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Bookings]
+      summary: Every booking of my business
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/StatusFilter" }
+        - { $ref: "#/components/parameters/From" }
+        - { $ref: "#/components/parameters/To" }
+        - { name: staffId, in: query, schema: { type: integer } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Order" }
+      responses:
+        "200": { description: A page of bookings, content: { application/json: { schema: { $ref: "#/components/schemas/BookingList" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/services/{serviceId}:
+    patch:
+      tags: [Business setup]
+      summary: Change a service (or deactivate it)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: serviceId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string }
+                durationMinutes: { type: integer, minimum: 5, maximum: 480 }
+                bufferMinutes: { type: integer, minimum: 0, maximum: 120 }
+                priceCents: { type: integer, nullable: true }
+                active: { type: boolean }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Service" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/staff/{staffId}:
+    patch:
+      tags: [Business setup]
+      summary: Rename or deactivate a staff member
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: staffId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, minProperties: 1, properties: { name: { type: string }, active: { type: boolean } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Staff" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/staff/{staffId}/working-hours:
+    parameters:
+      - { name: staffId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Business setup]
+      summary: Weekly working hours
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Hours, content: { application/json: { schema: { $ref: "#/components/schemas/WorkingHours" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Business setup]
+      summary: Replace the weekly schedule
+      description: Wall-clock times in the business's zone, weekday 1 (Monday) to 7 (Sunday). Several intervals per day allow a lunch break. Existing bookings keep their slot.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hours]
+              properties:
+                hours: { type: array, items: { $ref: "#/components/schemas/HoursRow" } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/WorkingHours" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/staff/{staffId}/services:
+    put:
+      tags: [Business setup]
+      summary: Set which services this person performs
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: staffId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serviceIds]
+              properties:
+                serviceIds: { type: array, items: { type: integer } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { type: object, properties: { staffId: { type: integer }, serviceIds: { type: array, items: { type: integer } } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/staff/{staffId}/time-off:
+    parameters:
+      - { name: staffId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Business setup]
+      summary: Upcoming time off
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Time off, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimeOff" } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Business setup]
+      summary: Block out time
+      description: Refused with 409 (code time_off_conflict) if live bookings fall inside it.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [startsAt, endsAt]
+              properties:
+                startsAt: { type: string, format: date-time }
+                endsAt: { type: string, format: date-time }
+                reason: { type: string }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/TimeOff" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Existing bookings are in the way, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/time-off/{timeOffId}:
+    delete:
+      tags: [Business setup]
+      summary: Remove time off
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: timeOffId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/bookings:
+    post:
+      tags: [Bookings]
+      summary: Book a slot
+      description: |
+        Leave out `staffId` to be given any free staff member. Send an `Idempotency-Key` header so a retry after a
+        timeout returns the original booking (marked with `Idempotent-Replayed: true`) instead of booking twice.
+
+        Refusals: **422** `slot_invalid` (details.reason is `outside_hours`, `too_soon`, `too_far` or `time_off`),
+        **409** `slot_unavailable` (someone else has it) or `customer_overlap` (you already have a booking then).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, minLength: 8, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BookingInput" }
+      responses:
+        "201": { description: Booked, content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Slot taken, or key still in use, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Slot not allowed, or key reused for a different request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/bookings/mine:
+    get:
+      tags: [Bookings]
+      summary: My bookings as a customer
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/StatusFilter" }
+        - { $ref: "#/components/parameters/From" }
+        - { $ref: "#/components/parameters/To" }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Order" }
+      responses:
+        "200": { description: A page of bookings, content: { application/json: { schema: { $ref: "#/components/schemas/BookingList" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/bookings/{id}:
+    get:
+      tags: [Bookings]
+      summary: One booking (customer or business owner only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Booking, content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/bookings/{id}/events:
+    get:
+      tags: [Bookings]
+      summary: Audit trail of a booking
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Events, oldest first, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BookingEvent" } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/bookings/{id}/reschedule:
+    post:
+      tags: [Bookings]
+      summary: Move a booking to another slot
+      description: Same checks as booking. A customer can't move a confirmed booking inside the cancellation window; the owner can.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [startsAt]
+              properties:
+                startsAt: { type: string, format: date-time }
+      responses:
+        "200": { description: Moved, content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Slot taken, window closed, or booking not live, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Slot not allowed, or no change, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/bookings/{id}/{action}:
+    post:
+      tags: [Bookings]
+      summary: Change a booking's state
+      description: |
+        | action | from | to | who |
+        |---|---|---|---|
+        | `confirm` | pending | confirmed | owner |
+        | `cancel` | pending, confirmed | cancelled | owner, customer (customer: not inside the cancellation window once confirmed) |
+        | `complete` | confirmed | completed | owner, once the booking has started |
+        | `no-show` | confirmed | no_show | owner, once the booking has started |
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [confirm, cancel, complete, no-show] } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { reason: { type: string, maxLength: 300 } } }
+      responses:
+        "200": { description: The updated booking, content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } } }
+        "403": { description: Not allowed for your role (code forbidden_action), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "Invalid transition, too early, or cancellation window closed", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: My notifications, newest first
+      description: Booking updates and reminders. Delivery is an in-app inbox; swapping in email is one function.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: Notifications, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Notification" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark everything read
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: How many were marked, content: { application/json: { schema: { type: object, properties: { marked: { type: integer } } } } } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    StatusFilter: { name: status, in: query, description: "Comma separated: pending, confirmed, cancelled, completed, no_show", schema: { type: string }, example: "pending,confirmed" }
+    From: { name: from, in: query, description: Bookings starting at or after this instant, schema: { type: string, format: date-time } }
+    To: { name: to, in: query, description: Bookings starting before this instant, schema: { type: string, format: date-time } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    Order: { name: order, in: query, description: By start time, schema: { type: string, enum: [asc, desc], default: asc } }
+
+  responses:
+    BadRequest:
+      description: Invalid input. `details` names each problem by field.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Invalid request., code: validation_failed, details: { startsAt: Must be an ISO 8601 date and time with an offset. } }
+    Unauthorized:
+      description: Missing, invalid or expired token, or wrong email or password
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Doesn't exist, or belongs to someone else (the same answer on purpose)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string, description: A stable identifier to branch on, example: slot_unavailable }
+        details: { type: object, additionalProperties: { type: string } }
+
+    RegisterInput:
+      type: object
+      required: [email, password, name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, description: At most 72 bytes. }
+        name: { type: string }
+        timezone: { type: string, default: UTC, example: Africa/Lagos }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        name: { type: string }
+        timezone: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    AuthResponse:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        token: { type: string }
+
+    Business:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        timezone: { type: string, example: Europe/London }
+        slotIntervalMinutes: { type: integer }
+        minNoticeMinutes: { type: integer }
+        maxAdvanceDays: { type: integer }
+        cancellationWindowHours: { type: integer }
+        autoConfirm: { type: boolean }
+        pendingExpiryHours: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    BusinessInput:
+      type: object
+      required: [name, timezone]
+      properties:
+        name: { type: string }
+        timezone: { type: string, example: Europe/London }
+        slug: { type: string, description: Taken from the name if left out. }
+        slotIntervalMinutes: { type: integer, enum: [5, 10, 15, 20, 30, 60], default: 30 }
+        minNoticeMinutes: { type: integer, default: 60 }
+        maxAdvanceDays: { type: integer, default: 60 }
+        cancellationWindowHours: { type: integer, default: 24 }
+        autoConfirm: { type: boolean, default: true, description: "false: new bookings start as pending and expire if not confirmed" }
+        pendingExpiryHours: { type: integer, default: 24 }
+
+    BusinessPatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string }
+        timezone: { type: string }
+        slotIntervalMinutes: { type: integer, enum: [5, 10, 15, 20, 30, 60] }
+        minNoticeMinutes: { type: integer }
+        maxAdvanceDays: { type: integer }
+        cancellationWindowHours: { type: integer }
+        autoConfirm: { type: boolean }
+        pendingExpiryHours: { type: integer }
+
+    Service:
+      type: object
+      properties:
+        id: { type: integer }
+        businessId: { type: integer }
+        name: { type: string }
+        durationMinutes: { type: integer }
+        bufferMinutes: { type: integer, description: Cleanup time after the visit that no one else can book. }
+        priceCents: { type: integer, nullable: true }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    ServiceInput:
+      type: object
+      required: [name, durationMinutes]
+      properties:
+        name: { type: string }
+        durationMinutes: { type: integer, minimum: 5, maximum: 480 }
+        bufferMinutes: { type: integer, minimum: 0, maximum: 120, default: 0 }
+        priceCents: { type: integer, nullable: true }
+
+    Staff:
+      type: object
+      properties:
+        id: { type: integer }
+        businessId: { type: integer }
+        name: { type: string }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    HoursRow:
+      type: object
+      required: [weekday, start, end]
+      properties:
+        weekday: { type: integer, minimum: 1, maximum: 7, description: 1 is Monday, 7 is Sunday }
+        start: { type: string, example: "09:00" }
+        end: { type: string, example: "17:30", description: Up to 24:00. }
+
+    WorkingHours:
+      type: object
+      properties:
+        timezone: { type: string }
+        hours: { type: array, items: { $ref: "#/components/schemas/HoursRow" } }
+
+    TimeOff:
+      type: object
+      properties:
+        id: { type: integer }
+        staffId: { type: integer }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        reason: { type: string, nullable: true }
+
+    PublicBusiness:
+      type: object
+      properties:
+        name: { type: string }
+        slug: { type: string }
+        timezone: { type: string }
+        slotIntervalMinutes: { type: integer }
+        minNoticeMinutes: { type: integer }
+        maxAdvanceDays: { type: integer }
+        cancellationWindowHours: { type: integer }
+        autoConfirm: { type: boolean }
+        services:
+          type: array
+          items: { type: object, properties: { id: { type: integer }, name: { type: string }, durationMinutes: { type: integer }, bufferMinutes: { type: integer }, priceCents: { type: integer, nullable: true } } }
+        staff:
+          type: array
+          items: { type: object, properties: { id: { type: integer }, name: { type: string }, serviceIds: { type: array, items: { type: integer } } } }
+
+    Slot:
+      type: object
+      properties:
+        startsAt: { type: string, format: date-time, example: "2027-03-14T13:00:00.000Z" }
+        endsAt: { type: string, format: date-time }
+        local: { type: string, description: The start in the business's zone, example: "2027-03-14T09:00:00-04:00" }
+        staffIds: { type: array, items: { type: integer }, description: Who is free at this start. }
+
+    Availability:
+      type: object
+      properties:
+        business: { type: object, properties: { name: { type: string }, timezone: { type: string }, slotIntervalMinutes: { type: integer } } }
+        service: { type: object, properties: { id: { type: integer }, name: { type: string }, durationMinutes: { type: integer }, bufferMinutes: { type: integer } } }
+        days:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date, description: In the business's zone. }
+              slots: { type: array, items: { $ref: "#/components/schemas/Slot" } }
+
+    BookingInput:
+      type: object
+      required: [serviceId, startsAt]
+      properties:
+        serviceId: { type: integer }
+        staffId: { type: integer, description: Leave out for any free staff member. }
+        startsAt: { type: string, format: date-time, description: Must include an offset. }
+        note: { type: string, maxLength: 500 }
+
+    Booking:
+      type: object
+      properties:
+        id: { type: integer }
+        businessId: { type: integer }
+        businessName: { type: string }
+        serviceId: { type: integer }
+        serviceName: { type: string }
+        staffId: { type: integer }
+        staffName: { type: string }
+        customerId: { type: integer }
+        customerName: { type: string }
+        status: { type: string, enum: [pending, confirmed, cancelled, completed, no_show] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        timezone: { type: string, description: The business's zone. }
+        startsAtLocal: { type: string, example: "2027-03-14T09:00:00-04:00" }
+        endsAtLocal: { type: string }
+        customerNote: { type: string, nullable: true }
+        cancelReason: { type: string, nullable: true }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    BookingList:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Booking" } }
+        meta: { type: object, properties: { page: { type: integer }, limit: { type: integer }, total: { type: integer }, totalPages: { type: integer } } }
+
+    BookingEvent:
+      type: object
+      properties:
+        action: { type: string, example: confirm }
+        from: { type: string, nullable: true }
+        to: { type: string }
+        actorRole: { type: string, enum: [owner, customer, system] }
+        actorId: { type: integer, nullable: true }
+        detail: { type: object, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    Notification:
+      type: object
+      properties:
+        id: { type: integer }
+        bookingId: { type: integer, nullable: true }
+        kind: { type: string, example: reminder }
+        title: { type: string }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: string, format: date-time, nullable: true }
