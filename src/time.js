@@ -2,7 +2,7 @@ import { DateTime, IANAZone } from "luxon";
 
 export const isValZ = (z) => typeof z === "string"
     && z.length > 0
-    && IANAZone.isValZ(z);
+    && IANAZone.isValidZone(z);
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/i;
 
