@@ -8,6 +8,7 @@
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node src/server.js",
     "test": "node --env-file=.env.test --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
+    "migrate": "node --env-file=.env scripts/migrate.js",
     "seed:demo": "node --env-file=.env scripts/seed-demo.js"
   },
   "keywords": [],
