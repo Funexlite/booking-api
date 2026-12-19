@@ -6,7 +6,7 @@ import { isValZ, pCl, pI } from "./time.js";
 // Turns a Zod failure into our standard 400, with one message per field
 export function p(schema, d) {
     const result = schema.safeParse(d ?? {});
-    if (result.success) return result.d;
+    if (result.success) return result.data;
 
     const details = {};
     for (const issue of result.error.issues) {
@@ -46,15 +46,15 @@ const pwd = z
 
 export const regSchema = z.object({
     email: z.string().trim().toLowerCase().max(254).regex(EMAIL, "Enter a valid email address."),
-    pwd,
+    password: pwd,
     name: text(100, "Name"),
     timezone: zone.default("UTC"),
 });
 
 export const loginSchema = z.object({
     email: z.string().trim().toLowerCase().min(1, "Email is required."),
-    pwd: z.string().min(1, "Password is required."),
-});
+    password: z.string().min(1, "Password is required."),
+}).transform(({ email, password }) => ({ email, pwd: password }));
 
 export const profilePatchSchema = z
     .object({ name: text(100, "Name"), timezone: zone })
