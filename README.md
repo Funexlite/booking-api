@@ -83,6 +83,33 @@ The API starts at `http://localhost:3000` by default.
 - Swagger UI: `http://localhost:3000/api/docs`
 - OpenAPI JSON: `http://localhost:3000/api/openapi.json`
 
+## Docker
+
+Docker Compose starts PostgreSQL 16, runs all SQL migrations, and starts the API.
+
+Before starting it, replace the development JWT secret in `docker-compose.yml` or supply a stronger secret through a deployment-specific override.
+
+```bash
+docker compose up --build
+```
+
+The API is available at `http://localhost:3000`. PostgreSQL is exposed on port `5432`.
+
+Useful commands:
+
+```bash
+# Follow API and migration logs
+docker compose logs -f migrate api
+
+# Apply migrations again
+docker compose run --rm migrate
+
+# Stop containers and remove the application database volume
+docker compose down -v
+```
+
+The Compose setup is intended for local development or self-hosted deployments. For production, manage secrets outside the compose file and use a persistent, backed-up PostgreSQL instance.
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
@@ -248,6 +275,9 @@ sql/                     Ordered numbered SQL migrations
 scripts/                 Migration and demo-seed scripts
 tests/                   Jest and Supertest coverage
 openapi.yaml             OpenAPI 3 specification
+Dockerfile               Production Node.js container
+docker-compose.yml       Local API and PostgreSQL stack
+.github/workflows/ci.yml Pull-request and push CI
 ```
 
 ## Production Notes
