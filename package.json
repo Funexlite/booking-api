@@ -2,8 +2,11 @@
   "name": "booking-api",
   "version": "1.0.0",
   "private": true,
-  "description": "",
-  "main": "index.js",
+  "description": "REST API for appointment booking for small businesses",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.6"
+  },
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
     "start": "node src/server.js",
